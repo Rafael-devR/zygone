@@ -12,6 +12,7 @@
 #include <stdatomic.h>
 #include <stdint.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, "zygone", __VA_ARGS__)
@@ -81,10 +82,33 @@ static void give_up_after_failure(void) {
   }
 }
 
+static long long now_ms(void) {
+  struct timespec now;
+  clock_gettime(CLOCK_MONOTONIC, &now);
+  return now.tv_sec * 1000LL + now.tv_nsec / 1000000;
+}
+
+/* Once a second, while it records: what came, so that a microphone that is
+ * open and silent can be told from one that gives nothing at all. */
+static void report(AAudioStream *stream, long long *since, long *frames,
+                   long *empty, int *peak) {
+  const long long now = now_ms();
+  if (now - *since < 1000)
+    return;
+  LOGI("microphone: %ld frames, %ld empty reads, peak %d, %s", *frames, *empty,
+       *peak, AAudio_convertStreamStateToText(AAudioStream_getState(stream)));
+  *since = now;
+  *frames = *empty = 0;
+  *peak = 0;
+}
+
 static void *record(void *data) {
   const int fd = (int)(intptr_t)data;
   char bytes[CHUNK_FRAMES * FRAME];
   AAudioStream *stream = NULL;
+  long long since = now_ms();
+  long frames_seen = 0, empty = 0;
+  int peak = 0;
   for (;;) {
     if (!atomic_load(&wanted)) {
       if (stream) {
@@ -111,8 +135,19 @@ static void *record(void *data) {
       give_up_after_failure();
       continue;
     }
-    if (frames > 0)
+    if (frames > 0) {
+      const int16_t *samples = (const int16_t *)bytes;
+      for (int i = 0; i < frames; i++) {
+        const int level = samples[i] < 0 ? -samples[i] : samples[i];
+        if (level > peak)
+          peak = level;
+      }
+      frames_seen += frames;
       put(fd, bytes, (size_t)frames * FRAME);
+    } else {
+      empty++;
+    }
+    report(stream, &since, &frames_seen, &empty, &peak);
   }
   return NULL;
 }
