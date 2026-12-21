@@ -143,3 +143,8 @@ stop it, and `pw-play /tmp/test.wav`.
 
 If the log (`logcat -s zygone`) says `no microphone`, Android did not give the screen process the
 microphone. That process is the `system` user, not an app.
+
+The microphone does not work in a `--takeover`. With Android's UI stopped, `audioserver` waits for services of
+`system_server` that are gone, and it aborts when something records: the sound came in bursts with silence
+between them (seen on a Galaxy A36, Android 17). `mic on` is refused while the panel is taken over, and says
+so in `logcat -s zygone`. Use it with Android's UI up, the desktop shown on top of it.
