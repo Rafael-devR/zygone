@@ -1,7 +1,7 @@
 # Sound
 
 How a program in the guest plays sound out of the phone. It works with and without `--takeover`. Zygone has
-a speaker only, and no microphone.
+a speaker. The microphone is a separate part, off until the guest asks: [Microphone](#microphone).
 
 ## The pipe
 
@@ -103,3 +103,43 @@ and Plasma's volume popup and the phone's volume keys moving the `phone` output.
 ---
 
 Previous: [Touch, mouse and keyboard](INPUT.md) | Next: [Takeover](TAKEOVER.md)
+
+## Microphone
+
+`/run/zygone/mic` in the guest is a pipe too, the other way round: what the phone's microphone hears comes out
+of it, 48000 Hz, mono, signed 16 bit, little endian. The microphone is **off** until the guest writes a line
+into its control pipe, because Android shows its microphone indicator while it is open and nobody should be
+listened to without asking:
+
+```
+echo "mic on"  > /run/zygone/control
+echo "mic off" > /run/zygone/control
+```
+
+With PipeWire, one more file makes an input named `phone_mic`, and WirePlumber lets programs pick it:
+
+```
+# /etc/pipewire/pipewire.conf.d/zygone-mic.conf
+context.modules = [
+  { name = libpipewire-module-pipe-tunnel
+    args = {
+      tunnel.mode = source
+      pipe.filename = "/run/zygone/mic"
+      audio.format = S16LE
+      audio.rate = 48000
+      audio.channels = 1
+      audio.position = [ MONO ]
+      node.name = phone_mic
+      node.description = "Phone microphone"
+    }
+    flags = [ ifexists nofail ]
+  }
+]
+```
+
+Test it, with the speaker's volume low, or with headphones, so that the microphone does not hear the speaker:
+`echo "mic on" > /run/zygone/control`, then `pw-record --target phone_mic /tmp/test.wav`, say something,
+stop it, and `pw-play /tmp/test.wav`.
+
+If the log (`logcat -s zygone`) says `no microphone`, Android did not give the screen process the
+microphone. That process is the `system` user, not an app.

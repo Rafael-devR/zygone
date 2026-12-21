@@ -5,6 +5,7 @@
 #include "../include/control.h"
 #include "layer.h"
 #include "server.h"
+#include "mic.h"
 #include "speaker.h"
 
 #include <android/choreographer.h>
@@ -104,6 +105,10 @@ static void setting(void *data, int kind, int value) {
   struct screen *screen = data;
   if (kind == CONTROL_BRIGHTNESS) { /* Android keeps it, or nobody needs to */
     brightness(screen, value);
+    return;
+  }
+  if (kind == CONTROL_MIC) { /* the screen process's own: nobody else asks */
+    mic_set(value != 0);
     return;
   }
   const struct screen_message message = {
@@ -299,7 +304,7 @@ JNIEXPORT jboolean JNICALL Java_zygone_Screen_serve(
     JNIEnv *env, jclass java, jobject surface, jint listen_fd, jint control_fd,
     jint width, jint height, jint hz, jint width_mm, jint height_mm,
     jint empty_ms, jint top, jint speaker_fd, jint turn, jint zoom,
-    jint settings_fd, jint cutout) {
+    jint settings_fd, jint cutout, jint mic_fd) {
   struct stat gpu;
   struct screen screen = {
       .panel = {.glass = {width, height, width_mm, height_mm},
@@ -347,6 +352,8 @@ JNIEXPORT jboolean JNICALL Java_zygone_Screen_serve(
   server_settings(screen.server, settings_fd);
   if (!speaker_start(speaker_fd))
     LOGE("no sound: no thread for it");
+  if (!mic_start(mic_fd))
+    LOGE("no microphone: no thread for it");
   server_run(screen.server);
   call(&screen, screen.pin, 0); /* Android's media volume as it was */
   server_destroy(screen.server);

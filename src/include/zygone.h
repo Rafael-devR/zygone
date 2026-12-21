@@ -60,7 +60,7 @@ pid_t target_fork(const struct target *target, int (*work)(void *data),
                   void *data, int keep_fd);
 /* Our ends of what the guest finds in its root. */
 struct guest_fds {
-  int listen, speaker, control;
+  int listen, speaker, control, mic;
 };
 /* Makes the socket, the pipes for sound and settings, and the env file inside
  * the target. */

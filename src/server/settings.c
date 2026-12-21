@@ -46,6 +46,9 @@ static void apply(struct server *server, const char *line) {
   } else if (!strcmp(line, "cutout on") || !strcmp(line, "cutout off")) {
     kind = CONTROL_CUTOUT;
     value = !strcmp(line, "cutout on");
+  } else if (!strcmp(line, "mic on") || !strcmp(line, "mic off")) {
+    kind = CONTROL_MIC;
+    value = !strcmp(line, "mic on");
   }
   if (kind >= 0 && server->events.setting)
     server->events.setting(server->events.data, kind, value);

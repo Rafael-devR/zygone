@@ -95,7 +95,7 @@ static pid_t start_screen(const struct screen_info *screen,
   const pid_t pid = fork();
   if (pid != 0)
     return pid;
-  char numbers[14][12];
+  char numbers[15][12];
   int32_t turn = 0, zoom = 100, cutout = 0;
   kept(TURN, &turn);
   kept(ZOOM, &zoom);
@@ -104,11 +104,13 @@ static pid_t start_screen(const struct screen_info *screen,
   const int listen_copy = fcntl(guest->listen, F_DUPFD, 10),
             control_copy = fcntl(control_fd, F_DUPFD, 10),
             speaker_copy = fcntl(guest->speaker, F_DUPFD, 10),
-            settings_copy = fcntl(guest->control, F_DUPFD, 10);
+            settings_copy = fcntl(guest->control, F_DUPFD, 10),
+            mic_copy = fcntl(guest->mic, F_DUPFD, 10);
   dup2(listen_copy, 3);
   dup2(control_copy, 4);
   dup2(speaker_copy, 5);
   dup2(settings_copy, 6);
+  dup2(mic_copy, 7);
   const int values[] = {3,
                         4,
                         screen->width,
@@ -122,15 +124,16 @@ static pid_t start_screen(const struct screen_info *screen,
                         turn,
                         zoom,
                         6,
-                        cutout};
-  for (int i = 0; i < 14; i++)
+                        cutout,
+                        7};
+  for (int i = 0; i < 15; i++)
     snprintf(numbers[i], sizeof(numbers[i]), "%d", values[i]);
   /* It reads messages from a guest we may not trust, so it is not root. */
-  exec_java(7, (const char *const[]){
+  exec_java(8, (const char *const[]){
                    "zygone.Screen", PAYLOAD_LIB, numbers[0], numbers[1],
                    numbers[2], numbers[3], numbers[4], numbers[5], numbers[6],
                    numbers[7], numbers[8], numbers[9], numbers[10], numbers[11],
-                   numbers[12], numbers[13], NULL});
+                   numbers[12], numbers[13], numbers[14], NULL});
   return -1;
 }
 
@@ -464,7 +467,7 @@ static int run_clawd(void *data) {
 static bool rejoin(const struct session *session, struct guest_fds *guest,
                    int signal_fd, bool booted, pid_t *init) {
   target_close(guest);
-  *guest = (struct guest_fds){-1, -1, -1};
+  *guest = (struct guest_fds){-1, -1, -1, -1};
   struct input input = {.touch = -1, .watch = -1};
   if (booted)
     input_open(&input, false); /* for its keys: nobody else reads them now */

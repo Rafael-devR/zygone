@@ -60,6 +60,8 @@ enum control_type {
   CONTROL_CUTOUT,     /* the picture goes under the camera too, or not */
   CONTROL_BRIGHTNESS, /* never sent: a setting the screen process makes
                          itself, in percent */
+  CONTROL_MIC,        /* never sent: the screen process turns the microphone
+                         on or off by itself, 1 or 0 */
 };
 
 struct control_message {

@@ -185,7 +185,7 @@ $(OUT)/zygone.jar: $(wildcard java/zygone/*.java)
 	$(BUILD_TOOLS)/d8 --release --min-api 29 --lib $(ANDROID_JAR) --output $@ $(OUT)/classes/zygone/*.class
 
 define android_lib
-$(OUT)/$(1)/libzygone.so: $(call our,$(1),$(SERVER_SRCS) src/server/android.c src/server/layer.c src/server/speaker.c) $(call ext,$(1),$(SERVER_LIB))
+$(OUT)/$(1)/libzygone.so: $(call our,$(1),$(SERVER_SRCS) src/server/android.c src/server/layer.c src/server/speaker.c src/server/mic.c) $(call ext,$(1),$(SERVER_LIB))
 	$(CC_$(1)) $(CFLAGS) -shared $$^ $(OUT)/$(1)/libffi.a -landroid -lnativewindow -lEGL -lGLESv2 -laaudio -llog -lm -Wl,--no-undefined -o $$@
 	$(NDK_BIN)/llvm-strip $$@
 endef
