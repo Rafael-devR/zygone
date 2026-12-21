@@ -22,8 +22,10 @@
 #define CHUNK_FRAMES 480   /* 10 ms */
 #define READ_NS 50000000LL /* so that "off" is noticed within 50 ms */
 #define RETRY_SECONDS 2
+#define MAX_FAILURES 2 /* then the microphone turns itself off */
 
 static atomic_bool wanted;
+static atomic_int failures; /* since the last "mic on" */
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t changed = PTHREAD_COND_INITIALIZER;
 
@@ -68,6 +70,17 @@ static void put(int fd, const char *bytes, size_t size) {
   }
 }
 
+/* A recording that audioserver cannot serve makes it abort, and a loop of
+ * aborts is what Android answers with a rollback. So it is tried twice
+ * and then let go until the guest asks again. */
+static void give_up_after_failure(void) {
+  if (atomic_fetch_add(&failures, 1) + 1 >= MAX_FAILURES) {
+    LOGE("microphone off: %d failures in a row, ask again with mic on",
+         MAX_FAILURES);
+    atomic_store(&wanted, false);
+  }
+}
+
 static void *record(void *data) {
   const int fd = (int)(intptr_t)data;
   char bytes[CHUNK_FRAMES * FRAME];
@@ -86,6 +99,7 @@ static void *record(void *data) {
       continue;
     }
     if (!stream && !(stream = open_stream())) {
+      give_up_after_failure();
       sleep(RETRY_SECONDS); /* a call, or a headset that comes: try again */
       continue;
     }
@@ -94,6 +108,7 @@ static void *record(void *data) {
     if (frames < 0) { /* the device went away: the next one is opened */
       AAudioStream_close(stream);
       stream = NULL;
+      give_up_after_failure();
       continue;
     }
     if (frames > 0)
@@ -104,6 +119,8 @@ static void *record(void *data) {
 
 void mic_set(bool on) {
   pthread_mutex_lock(&lock);
+  if (on)
+    atomic_store(&failures, 0);
   atomic_store(&wanted, on);
   pthread_cond_broadcast(&changed);
   pthread_mutex_unlock(&lock);

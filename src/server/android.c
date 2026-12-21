@@ -41,7 +41,6 @@ struct screen {
   jclass java;
   jmethodID show, hide, power, pin, touched, brightness;
   long long active_at, touched_at; /* ms */
-  bool takeover;                   /* Android's UI is stopped */
 };
 
 static uint32_t *lock(struct panel *panel, struct rect *damage, int *stride) {
@@ -109,10 +108,6 @@ static void setting(void *data, int kind, int value) {
     return;
   }
   if (kind == CONTROL_MIC) { /* the screen process's own: nobody else asks */
-    if (value && screen->takeover) {
-      LOGE("no microphone in a takeover: audioserver would abort");
-      return;
-    }
     mic_set(value != 0);
     return;
   }
@@ -197,11 +192,6 @@ static void control(int control_fd, void *data) {
                           message.touch_max_y, message.touch_pressure))
       close(fd);
     call(screen, screen->show, message.backlight);
-    /* Without Android's UI, audioserver waits for services that are gone,
-     * and aborts when something records. Playing is covered by StandIn. */
-    screen->takeover = message.backlight >= 0;
-    if (screen->takeover)
-      mic_set(false);
     brightness(screen, 0);
     server_show(screen->server);
     break;
@@ -253,7 +243,6 @@ static void control(int control_fd, void *data) {
   case CONTROL_HIDE:
     server_hide(screen->server);
     call(screen, screen->hide, 0);
-    screen->takeover = false; /* Android's UI is back */
     break;
   case CONTROL_SLEEP:
     server_sleep(screen->server);

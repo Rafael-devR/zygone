@@ -6,7 +6,15 @@ import android.os.Binder;
 import android.os.IBinder;
 import android.os.Parcel;
 import android.os.RemoteException;
+import android.util.Log;
 import java.io.IOException;
+import java.lang.reflect.Constructor;
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Map;
+import java.util.Set;
 
 /**
  * Services of system_server that native services wait for while it is gone. A process of its own, with
@@ -19,6 +27,12 @@ public final class StandIn {
         if (System.in.read() < 0)
             return;
         add("permission", new Permission());
+        // Recording asks it too, and waits for it with no end: audioserver's watchdog then aborts it.
+        try {
+            add("appops", new AppOps());
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            Log.e("zygone", "no appops stand-in: " + e);
+        }
         // Samsung's SurfaceFlinger asks it for more speed while it draws, and waits 5 seconds each time
         // that nobody is there: 3 frames in 14 seconds on a Galaxy S10. It only has to be there.
         add("CustomFrequencyManagerService", new Binder());
@@ -61,6 +75,85 @@ public final class StandIn {
             }
             reply.writeNoException();
             reply.writeInt(answer);
+            return true;
+        }
+    }
+
+    /**
+     * audioserver asks it when something records: whether the app may, and to be told when that changes.
+     * Everything is allowed. The codes come from Android's own stub, so they are the ones of this Android,
+     * and the answer is made from the return type of the method asked, so no layout is guessed here.
+     * Only the system and root record through zygone, and the one who asked to record is the guest.
+     */
+    private static final class AppOps extends Binder {
+        private static final int MODE_ALLOWED = 0, OP_RECORD_AUDIO = 27;
+        private final Map<Integer, Method> methods = new HashMap<>();
+        private final Set<String> told = new HashSet<>();
+        private final Constructor<?> noted;
+
+        AppOps() throws ReflectiveOperationException {
+            Class<?> service = Class.forName("com.android.internal.app.IAppOpsService");
+            Class<?> stub = Class.forName("com.android.internal.app.IAppOpsService$Stub");
+            for (Field field : stub.getDeclaredFields()) {
+                if (!field.getName().startsWith("TRANSACTION_"))
+                    continue;
+                field.setAccessible(true);
+                String name = field.getName().substring("TRANSACTION_".length());
+                for (Method method : service.getMethods()) {
+                    if (method.getName().equals(name)) {
+                        methods.put(field.getInt(null), method);
+                        break;
+                    }
+                }
+            }
+            Constructor<?> made = null;
+            try {
+                made = Class.forName("android.app.SyncNotedAppOp")
+                        .getDeclaredConstructor(int.class, int.class, String.class, String.class);
+                made.setAccessible(true);
+            } catch (ReflectiveOperationException e) {
+                Log.e("zygone", "appops: no SyncNotedAppOp to answer with: " + e);
+            }
+            noted = made;
+        }
+
+        @Override
+        protected boolean onTransact(int code, Parcel data, Parcel reply, int flags) throws RemoteException {
+            Method method = methods.get(code);
+            if (method == null)
+                return super.onTransact(code, data, reply, flags);
+            synchronized (told) {
+                if (told.add(method.getName()))
+                    Log.i("zygone", "appops: " + method.getName() + " allowed");
+            }
+            if (reply == null) // one way
+                return true;
+            reply.writeNoException();
+            Class<?> type = method.getReturnType();
+            if (type == void.class) {
+                return true;
+            } else if (type == int.class) {
+                reply.writeInt(MODE_ALLOWED);
+            } else if (type == boolean.class) {
+                reply.writeInt(0);
+            } else if (type == long.class) {
+                reply.writeLong(0);
+            } else if (type.isArray()) {
+                reply.writeInt(-1);
+            } else if (type.getName().equals("android.app.SyncNotedAppOp") && noted != null) {
+                try {
+                    Parcel op = Parcel.obtain();
+                    ((android.os.Parcelable) noted.newInstance(MODE_ALLOWED, OP_RECORD_AUDIO, null, "android"))
+                            .writeToParcel(op, 0);
+                    reply.writeInt(1);
+                    reply.appendFrom(op, 0, op.dataSize());
+                    op.recycle();
+                } catch (ReflectiveOperationException | RuntimeException e) {
+                    reply.writeInt(0);
+                }
+            } else {
+                reply.writeInt(0); // nothing, for a parcelable or a list
+            }
             return true;
         }
     }
