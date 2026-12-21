@@ -7,7 +7,7 @@
 #include <stddef.h>
 #include <sys/types.h>
 
-#define ZG_VERSION "1.2.3"
+#define ZG_VERSION "1.2.4"
 #define ZG_DIR "/data/local/zygone"
 
 /* The terminal's colours, as Droidspaces has them */
