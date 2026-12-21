@@ -4,8 +4,8 @@
  * Screen.java made. */
 #include "../include/control.h"
 #include "layer.h"
-#include "server.h"
 #include "mic.h"
+#include "server.h"
 #include "speaker.h"
 
 #include <android/choreographer.h>
